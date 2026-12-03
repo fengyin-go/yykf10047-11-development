@@ -19,13 +19,20 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    receipt: dict[str, Any] | None = None
 
 
 class EntryPayload(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
     remark: str | None = None
+    # 经办身份也可以放在请求体里，方便没有自定义请求头的客户端。
+    保管组: str | None = None
+    经办人: str | None = None
 
 
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    values: dict[str, Any] = Field(default_factory=dict)
+    保管组: str | None = None
+    经办人: str | None = None

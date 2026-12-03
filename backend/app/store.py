@@ -1,4 +1,9 @@
-"""Durable module records; a write transaction holds its snapshot through validation."""
+"""Durable module records; a write transaction holds its snapshot through validation.
+
+`edit_many` opens one SQLite write transaction for several modules at once.  Custody
+handover touches the custody ledger, the sample row and the handover ledger together,
+so a single sample can never end up with two effective custodian groups.
+"""
 
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
@@ -7,12 +12,12 @@ import os
 from pathlib import Path
 import sqlite3
 
-from app.seed import SEED_ROWS
+from app.seed import AUXILIARY_MODULES, SEED_ROWS
 
 
 class Store:
-    def __init__(self):
-        self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
+    def __init__(self, path: str | Path | None = None):
+        self.path = Path(path or os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
         with closing(self.connect()) as db, db:
@@ -23,7 +28,7 @@ class Store:
                 "INSERT OR IGNORE INTO modules VALUES (?,?)",
                 [
                     (name, json.dumps(rows, ensure_ascii=False))
-                    for name, rows in SEED_ROWS.items()
+                    for name, rows in [*SEED_ROWS.items(), *((key, []) for key in AUXILIARY_MODULES)]
                 ],
             )
 
@@ -32,22 +37,44 @@ class Store:
 
     @contextmanager
     def edit(self, module):
-        with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
-            try:
-                yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
-            finally:
-                self.active.reset(token)
+        """Edit one module inside an immediate (write-locking) transaction."""
+        with self.edit_many(module):
+            yield
+
+    @contextmanager
+    def edit_many(self, *modules):
+        """Edit several modules atomically; all reads inside the block are consistent.
+
+        Nested calls join the outer transaction when it already holds every module,
+        so a domain service can compose smaller writers without opening a second
+        connection (which would deadlock on SQLite's write lock).
+        """
+        active = self.active.get()
+        if active is not None and all(module in active[1] for module in modules):
+            yield active[1]
+            return
+        # A plain connection: sqlite3 opens its own transaction on the first write,
+        # so the UPDATE + commit stays one atomic unit and BEGIN IMMEDIATE below
+        # still takes the write lock before the snapshot is read.
+        with closing(self.connect()) as conn, conn:
+            with closing(conn.cursor()) as cur:
+                cur.execute("BEGIN IMMEDIATE")
+                records = {module: self.read(cur, module) for module in modules}
+                token = self.active.set((cur, records))
+                try:
+                    yield records
+                    for module, rows in records.items():
+                        cur.execute(
+                            "INSERT INTO modules (name, records) VALUES (?,?)"
+                            " ON CONFLICT(name) DO UPDATE SET records=excluded.records",
+                            (module, json.dumps(rows, ensure_ascii=False)),
+                        )
+                finally:
+                    self.active.reset(token)
 
     @staticmethod
-    def read(db, module):
-        row = db.execute(
+    def read(cursor, module):
+        row = cursor.execute(
             "SELECT records FROM modules WHERE name=?", (module,)
         ).fetchone()
         return json.loads(row[0]) if row else []
@@ -58,20 +85,23 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
-        with closing(self.connect()) as db:
-            return self.read(db, module)
+            cursor, records = active
+            return records[module] if module in records else self.read(cursor, module)
+        with closing(self.connect()) as conn:
+            with closing(conn.cursor()) as cur:
+                return self.read(cur, module)
 
     def find(self, module, entry_id):
         return next((row for row in self.rows(module) if row["id"] == entry_id), None)
 
     def overview(self):
-        with closing(self.connect()) as db:
+        with closing(self.connect()) as conn:
             modules = []
-            for key, encoded in db.execute(
+            for key, encoded in conn.execute(
                 "SELECT name, records FROM modules ORDER BY name"
             ):
+                if key in AUXILIARY_MODULES:
+                    continue
                 rows = json.loads(encoded)
                 modules.append(
                     dict(

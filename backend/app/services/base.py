@@ -44,32 +44,73 @@ class BaseModuleService:
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
 
-    def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        with store.edit(self.MODULE):
-            return self._create_entry(values)
+    EDIT_MODULES: tuple[str, ...] = ()
 
-    def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
-        missing = [
-            field for field in self.REQUIRED_FIELDS
-            if not str(values.get(field) or "").strip()
-        ]
+    def write_modules(self) -> tuple[str, ...]:
+        """本次写操作要一起提交的模块；默认只有本模块。"""
+        return (self.MODULE, *self.EDIT_MODULES)
+
+    def create_entry(
+        self,
+        values: dict[str, Any],
+        *,
+        group: str | None = None,
+        operator: str | None = None,
+    ) -> tuple[dict[str, Any] | None, list[str]]:
+        with store.edit_many(*self.write_modules()):
+            return self._create_entry(values, group=group, operator=operator)
+
+    def _create_entry(
+        self,
+        values: dict[str, Any],
+        *,
+        group: str | None = None,
+        operator: str | None = None,
+    ) -> tuple[dict[str, Any] | None, list[str]]:
+        missing = self._missing(values)
         if missing:
             return None, missing
-        rows = store.rows(self.MODULE)
+        entry = self._append(values, store.rows(self.MODULE))
+        self.after_create(entry)
+        return entry, []
+
+    def _missing(self, values: dict[str, Any]) -> list[str]:
+        return [
+            f"缺少必填字段：{field}" for field in self.REQUIRED_FIELDS
+            if not str(values.get(field) or "").strip()
+        ]
+
+    def _append(self, values: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any]:
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
         entry["abnormal"] = False
         rows.append(entry)
-        self.after_create(entry)
-        return entry, []
+        return entry
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+    def run_action(
+        self,
+        entry_id: int,
+        action: str,
+        *,
+        group: str | None = None,
+        operator: str | None = None,
+        values: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
+        with store.edit_many(*self.write_modules()):
+            return self._run_action(
+                entry_id, action, group=group, operator=operator, values=values)
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self,
+        entry_id: int,
+        action: str,
+        *,
+        group: str | None = None,
+        operator: str | None = None,
+        values: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"

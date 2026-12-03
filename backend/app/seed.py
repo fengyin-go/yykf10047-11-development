@@ -605,3 +605,7 @@ SEED_ROWS: dict[str, list[dict[str, Any]]] = {
   '负责人': '同行评审样例3',
   '附注': '同行评审样例3'}]
 }
+
+# 样本保管交接台账和标本领用回执是运行期流水，不进入营业模块概览，
+# 但同样落在 modules 表里，随事务一起读写。
+AUXILIARY_MODULES = ["sample_custody", "specimen_receipt"]

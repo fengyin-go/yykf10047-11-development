@@ -251,3 +251,57 @@ h2 {
     max-height: 90dvh;
   }
 }
+
+/* 保管交接、领用回执与经办身份 */
+.identity-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #eef3ea;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.identity-label { font-size: 12px; color: var(--muted); align-self: center; }
+.identity-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.identity-bar input {
+  font: inherit;
+  border: 1px solid #9eafa4;
+  border-radius: 6px;
+  padding: 6px 8px;
+  min-width: 7em;
+}
+.identity-hint { font-size: 12px; color: var(--muted); align-self: center; }
+.custody-panel,
+.receipts-panel {
+  margin-top: 16px;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.custody-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.custody-head h3 { margin: 0 0 4px; font-size: 16px; }
+.custody-hint { color: #8a5a12; font-size: 12px; margin: 4px 0 0; }
+.custody-transfer { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 12px 0; }
+.custody-transfer label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.custody-transfer input { font: inherit; border: 1px solid #9eafa4; border-radius: 6px; padding: 6px 8px; }
+.readonly-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e6ede7;
+  color: var(--muted);
+  font-size: 11px;
+}
+.receipt-hint { font-size: 12px; color: var(--muted); }
+.receipt-reason { display: block; font-size: 11px; color: #b42318; max-width: 24em; white-space: normal; }
+.ok-text { color: #1a7f37; }
+.sample-legend { font-size: 12px; color: var(--muted); }
+.modal code, .custody-panel code, .receipts-panel code {
+  background: #eef3ea;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 12px;
+}
